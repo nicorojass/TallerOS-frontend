@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useForm, useFieldArray } from "react-hook-form";
+import ActionsMenu from "../../components/ui/ActionsMenu";
 import {
   useOrdenes,
   useCrearOrden,
@@ -10,6 +11,8 @@ import {
 import { useClientes } from "../../hooks/useClientes";
 import { useVehiculos } from "../../hooks/useVehiculos";
 import { useRepuestos } from "../../hooks/useRepuestos";
+import { useQueryClient } from "@tanstack/react-query";
+import api from "../../api/axios";
 
 // ── Constantes ──────────────────────────────────────────────────────────────
 const ESTADOS = ["RECIBIDO", "EN_PROCESO", "LISTO", "ENTREGADO"];
@@ -31,13 +34,14 @@ const fmt = (n) =>
   n != null ? `$${Number(n).toLocaleString("es-AR")}` : "$0";
 
 // ── Modal Crear / Editar ────────────────────────────────────────────────────
-function OrdenModal({ orden, onClose }) {
+function OrdenModal({ orden, onClose, readonly = false }) {
   const { data: clientes = [] } = useClientes();
   const { data: todosVehiculos = [] } = useVehiculos();
   const { data: todosRepuestos = [] } = useRepuestos();
 
   const [repuestoSelId, setRepuestoSelId] = useState("");
   const [repuestoCantidad, setRepuestoCantidad] = useState(1);
+  const [stockError, setStockError] = useState("");
 
   const crear = useCrearOrden();
   const editar = useEditarOrden();
@@ -70,12 +74,18 @@ function OrdenModal({ orden, onClose }) {
   const agregarRepuesto = () => {
     const rep = todosRepuestos.find((r) => String(r.id) === String(repuestoSelId));
     if (!rep) return;
+    const cant = Number(repuestoCantidad);
+    if (rep.stock < cant) {
+      setStockError(`Stock insuficiente. Disponible: ${rep.stock}`);
+      return;
+    }
+    setStockError("");
     appendRepuesto({
       id: rep.id,
       nombre: rep.nombre,
-      cantidad: Number(repuestoCantidad),
+      cantidad: cant,
       precioUnitario: rep.precioVenta,
-      subtotal: rep.precioVenta * Number(repuestoCantidad),
+      subtotal: rep.precioVenta * cant,
     });
     setRepuestoSelId("");
     setRepuestoCantidad(1);
@@ -90,6 +100,7 @@ function OrdenModal({ orden, onClose }) {
       tareas: data.tareas.map((t) => ({ ...t, precio: Number(t.precio) })),
       repuestos: data.repuestos.map((r) => ({
         id: Number(r.id),
+        nombre: r.nombre,
         cantidad: Number(r.cantidad),
         precioUnitario: Number(r.precioUnitario),
       })),
@@ -104,7 +115,7 @@ function OrdenModal({ orden, onClose }) {
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-200 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-gray-800">
-            {orden ? `Editar orden #${orden.numero}` : "Nueva orden de trabajo"}
+            {readonly ? `Ver orden #${orden.numero}` : orden ? `Editar orden #${orden.numero}` : "Nueva orden de trabajo"}
           </h2>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600 text-xl leading-none">×</button>
         </div>
@@ -118,8 +129,9 @@ function OrdenModal({ orden, onClose }) {
               <div>
                 <label className="text-xs font-medium text-gray-600">Cliente *</label>
                 <select
-                  {...register("clienteId", { required: true })}
-                  className={`w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] ${errors.clienteId ? "border-red-400" : "border-gray-300"}`}
+                  disabled={readonly}
+                  {...register("clienteId", { required: !readonly })}
+                  className={`w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] disabled:bg-gray-50 disabled:text-gray-700 disabled:cursor-default disabled:border-gray-200 ${!readonly && errors.clienteId ? "border-red-400" : "border-gray-300"}`}
                 >
                   <option value="">Seleccionar cliente...</option>
                   {clientes.map((c) => (
@@ -132,9 +144,9 @@ function OrdenModal({ orden, onClose }) {
               <div>
                 <label className="text-xs font-medium text-gray-600">Vehículo *</label>
                 <select
-                  {...register("vehiculoId", { required: true })}
-                  disabled={!clienteId}
-                  className={`w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] disabled:bg-gray-50 disabled:text-gray-400 ${errors.vehiculoId ? "border-red-400" : "border-gray-300"}`}
+                  {...register("vehiculoId", { required: !readonly })}
+                  disabled={readonly || !clienteId}
+                  className={`w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] disabled:bg-gray-50 disabled:text-gray-400 disabled:cursor-default disabled:border-gray-200 ${!readonly && errors.vehiculoId ? "border-red-400" : "border-gray-300"}`}
                 >
                   <option value="">Seleccionar vehículo...</option>
                   {vehiculosFiltrados.map((v) => (
@@ -150,9 +162,10 @@ function OrdenModal({ orden, onClose }) {
             <div>
               <label className="text-xs font-medium text-gray-600">Descripción del problema *</label>
               <textarea
-                {...register("descripcionProblema", { required: true })}
+                disabled={readonly}
+                {...register("descripcionProblema", { required: !readonly })}
                 rows={2}
-                className={`w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] resize-none ${errors.descripcionProblema ? "border-red-400" : "border-gray-300"}`}
+                className={`w-full mt-1 px-3 py-2 text-sm border rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] resize-none disabled:bg-gray-50 disabled:text-gray-700 disabled:cursor-default disabled:border-gray-200 ${!readonly && errors.descripcionProblema ? "border-red-400" : "border-gray-300"}`}
               />
             </div>
 
@@ -160,9 +173,10 @@ function OrdenModal({ orden, onClose }) {
             <div>
               <label className="text-xs font-medium text-gray-600">Observaciones</label>
               <textarea
+                disabled={readonly}
                 {...register("observaciones")}
                 rows={2}
-                className="w-full mt-1 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] resize-none"
+                className="w-full mt-1 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] resize-none disabled:bg-gray-50 disabled:text-gray-700 disabled:cursor-default disabled:border-gray-200"
               />
             </div>
 
@@ -171,8 +185,9 @@ function OrdenModal({ orden, onClose }) {
               <label className="text-xs font-medium text-gray-600">Kilometraje ingreso</label>
               <input
                 type="number"
+                disabled={readonly}
                 {...register("kilometrajeIngreso")}
-                className="w-full mt-1 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
+                className="w-full mt-1 px-3 py-2 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] disabled:bg-gray-50 disabled:text-gray-700 disabled:cursor-default disabled:border-gray-200"
               />
             </div>
 
@@ -180,13 +195,15 @@ function OrdenModal({ orden, onClose }) {
             <div>
               <div className="flex items-center justify-between mb-2">
                 <label className="text-xs font-medium text-gray-600">Tareas / Mano de obra</label>
-                <button
-                  type="button"
-                  onClick={() => appendTarea({ descripcion: "", precio: "" })}
-                  className="text-xs text-[#1E3A5F] hover:underline font-medium"
-                >
-                  + Agregar tarea
-                </button>
+                {!readonly && (
+                  <button
+                    type="button"
+                    onClick={() => appendTarea({ descripcion: "", precio: "" })}
+                    className="text-xs text-[#1E3A5F] hover:underline font-medium"
+                  >
+                    + Agregar tarea
+                  </button>
+                )}
               </div>
               {tareas.length === 0 && (
                 <p className="text-xs text-gray-400 italic">Sin tareas agregadas.</p>
@@ -195,23 +212,21 @@ function OrdenModal({ orden, onClose }) {
                 {tareas.map((field, i) => (
                   <div key={field.id} className="flex gap-2 items-center">
                     <input
-                      {...register(`tareas.${i}.descripcion`, { required: true })}
+                      disabled={readonly}
+                      {...register(`tareas.${i}.descripcion`, { required: !readonly })}
                       placeholder="Descripción"
-                      className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
+                      className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] disabled:bg-gray-50 disabled:text-gray-700 disabled:cursor-default disabled:border-gray-200"
                     />
                     <input
                       type="number"
-                      {...register(`tareas.${i}.precio`, { required: true })}
+                      disabled={readonly}
+                      {...register(`tareas.${i}.precio`, { required: !readonly })}
                       placeholder="Precio"
-                      className="w-28 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
+                      className="w-28 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F] disabled:bg-gray-50 disabled:text-gray-700 disabled:cursor-default disabled:border-gray-200"
                     />
-                    <button
-                      type="button"
-                      onClick={() => removeTarea(i)}
-                      className="text-red-400 hover:text-red-600 text-lg leading-none px-1"
-                    >
-                      ×
-                    </button>
+                    {!readonly && (
+                      <button type="button" onClick={() => removeTarea(i)} className="text-red-400 hover:text-red-600 text-lg leading-none px-1">×</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -220,37 +235,42 @@ function OrdenModal({ orden, onClose }) {
             {/* Repuestos */}
             <div>
               <label className="text-xs font-medium text-gray-600 block mb-2">Repuestos</label>
-              {/* Picker */}
-              <div className="flex gap-2 mb-2">
-                <select
-                  value={repuestoSelId}
-                  onChange={(e) => setRepuestoSelId(e.target.value)}
-                  className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
-                >
-                  <option value="">Seleccionar repuesto...</option>
-                  {todosRepuestos.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.nombre} — Stock: {r.stock} — {fmt(r.precioVenta)}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  min={1}
-                  value={repuestoCantidad}
-                  onChange={(e) => setRepuestoCantidad(e.target.value)}
-                  placeholder="Cant."
-                  className="w-20 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
-                />
-                <button
-                  type="button"
-                  onClick={agregarRepuesto}
-                  disabled={!repuestoSelId}
-                  className="px-3 py-1.5 text-sm bg-[#1E3A5F] text-white rounded-lg hover:bg-[#16304f] disabled:opacity-40"
-                >
-                  Agregar
-                </button>
-              </div>
+              {/* Picker — solo en modo editar/crear */}
+              {!readonly && (
+                <>
+                  <div className="flex gap-2 mb-2">
+                    <select
+                      value={repuestoSelId}
+                      onChange={(e) => setRepuestoSelId(e.target.value)}
+                      className="flex-1 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
+                    >
+                      <option value="">Seleccionar repuesto...</option>
+                      {todosRepuestos.map((r) => (
+                        <option key={r.id} value={r.id} disabled={r.stock <= 0}>
+                          {r.nombre} — Stock: {r.stock}{r.stock <= 0 ? " (sin stock)" : ""} — {fmt(r.precioVenta)}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      value={repuestoCantidad}
+                      onChange={(e) => { setRepuestoCantidad(e.target.value); setStockError(""); }}
+                      placeholder="Cant."
+                      className="w-20 px-3 py-1.5 text-sm border border-gray-300 rounded-lg outline-none focus:ring-2 focus:ring-[#1E3A5F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={agregarRepuesto}
+                      disabled={!repuestoSelId}
+                      className="px-3 py-1.5 text-sm bg-[#1E3A5F] text-white rounded-lg hover:bg-[#16304f] disabled:opacity-40"
+                    >
+                      Agregar
+                    </button>
+                  </div>
+                  {stockError && <p className="text-xs text-red-500">{stockError}</p>}
+                </>
+              )}
               {/* Lista */}
               {repuestos.length === 0 && (
                 <p className="text-xs text-gray-400 italic">Sin repuestos agregados.</p>
@@ -261,13 +281,9 @@ function OrdenModal({ orden, onClose }) {
                     <span className="flex-1 font-medium text-gray-700">{field.nombre}</span>
                     <span className="text-gray-500">x{field.cantidad}</span>
                     <span className="text-gray-600">{fmt(field.precioUnitario * field.cantidad)}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeRepuesto(i)}
-                      className="text-red-400 hover:text-red-600 text-lg leading-none ml-1"
-                    >
-                      ×
-                    </button>
+                    {!readonly && (
+                      <button type="button" onClick={() => removeRepuesto(i)} className="text-red-400 hover:text-red-600 text-lg leading-none ml-1">×</button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -286,15 +302,17 @@ function OrdenModal({ orden, onClose }) {
                 onClick={onClose}
                 className="px-4 py-2 text-sm rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-50"
               >
-                Cancelar
+                {readonly ? "Cerrar" : "Cancelar"}
               </button>
-              <button
-                type="submit"
-                disabled={mutation.isPending}
-                className="px-4 py-2 text-sm rounded-lg bg-[#1E3A5F] text-white hover:bg-[#16304f] disabled:opacity-60"
-              >
-                {mutation.isPending ? "Guardando..." : "Guardar"}
-              </button>
+              {!readonly && (
+                <button
+                  type="submit"
+                  disabled={mutation.isPending}
+                  className="px-4 py-2 text-sm rounded-lg bg-[#1E3A5F] text-white hover:bg-[#16304f] disabled:opacity-60"
+                >
+                  {mutation.isPending ? "Guardando..." : "Guardar"}
+                </button>
+              )}
             </div>
           </div>
         </form>
@@ -337,9 +355,28 @@ function ConfirmarEliminar({ orden, onClose }) {
 }
 
 // ── Tarjeta Kanban ──────────────────────────────────────────────────────────
-function OrdenCard({ orden, onEditar, onEliminar }) {
+function OrdenCard({ orden, onVer, onEditar, onEliminar }) {
   const cambiarEstado = useCambiarEstadoOrden();
+  const qc = useQueryClient();
   const siguiente = SIGUIENTE_ESTADO[orden.estado];
+
+  const handleAvanzar = () => {
+    cambiarEstado.mutate(
+      { id: orden.id, nuevoEstado: siguiente },
+      {
+        onSuccess: async () => {
+          if (siguiente === "LISTO" && orden.repuestos?.length) {
+            await Promise.all(
+              orden.repuestos.map((r) =>
+                api.patch(`/repuestos/${r.id}/stock?cantidad=${-r.cantidad}`)
+              )
+            );
+            qc.invalidateQueries({ queryKey: ["repuestos"] });
+          }
+        },
+      }
+    );
+  };
 
   return (
     <div className="bg-white rounded-lg border border-gray-200 p-3 shadow-sm flex flex-col gap-2">
@@ -379,28 +416,23 @@ function OrdenCard({ orden, onEditar, onEliminar }) {
       )}
 
       {/* Acciones */}
-      <div className="flex gap-1 mt-1 flex-wrap">
+      <div className="flex items-center gap-1 mt-1">
         {siguiente && (
           <button
-            onClick={() => cambiarEstado.mutate({ id: orden.id, nuevoEstado: siguiente })}
+            onClick={handleAvanzar}
             disabled={cambiarEstado.isPending}
             className="flex-1 px-2 py-1 text-xs rounded-lg bg-[#F97316] text-white hover:bg-orange-600 disabled:opacity-60 text-center"
           >
             → {ESTADO_CONFIG[siguiente].label}
           </button>
         )}
-        <button
-          onClick={() => onEditar(orden)}
-          className="px-2 py-1 text-xs rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-100"
-        >
-          Editar
-        </button>
-        <button
-          onClick={() => onEliminar(orden)}
-          className="px-2 py-1 text-xs rounded-lg border border-red-200 text-red-500 hover:bg-red-50"
-        >
-          Eliminar
-        </button>
+        <div className="ml-auto">
+          <ActionsMenu actions={[
+            { label: "Ver",    onClick: () => onVer(orden) },
+            { label: "Editar", onClick: () => onEditar(orden) },
+            { label: "Borrar", onClick: () => onEliminar(orden), danger: true },
+          ]} />
+        </div>
       </div>
     </div>
   );
@@ -408,7 +440,8 @@ function OrdenCard({ orden, onEditar, onEliminar }) {
 
 // ── Página principal ────────────────────────────────────────────────────────
 export default function Ordenes() {
-  const [modal, setModal] = useState(null); // null | "crear" | { orden }
+  const [modal, setModal] = useState(null);
+  const [aVer, setAVer] = useState(null);
   const [aEliminar, setAEliminar] = useState(null);
 
   const { data: ordenes = [], isLoading, isError } = useOrdenes();
@@ -466,6 +499,7 @@ export default function Ordenes() {
                       <OrdenCard
                         key={o.id}
                         orden={o}
+                        onVer={setAVer}
                         onEditar={setModal}
                         onEliminar={setAEliminar}
                       />
@@ -480,12 +514,9 @@ export default function Ordenes() {
 
       {/* Modales */}
       {modal === "crear" && <OrdenModal onClose={() => setModal(null)} />}
-      {modal && modal !== "crear" && (
-        <OrdenModal orden={modal} onClose={() => setModal(null)} />
-      )}
-      {aEliminar && (
-        <ConfirmarEliminar orden={aEliminar} onClose={() => setAEliminar(null)} />
-      )}
+      {modal && modal !== "crear" && <OrdenModal orden={modal} onClose={() => setModal(null)} />}
+      {aVer && <OrdenModal orden={aVer} onClose={() => setAVer(null)} readonly />}
+      {aEliminar && <ConfirmarEliminar orden={aEliminar} onClose={() => setAEliminar(null)} />}
     </div>
   );
 }
